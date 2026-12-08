@@ -1,0 +1,44 @@
+#!/bin/bash
+# iHost Speaker: plays files from /media on the iHost speaker, controlled over MQTT.
+set -u
+MQ=$(curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/services/mqtt)
+H=$(echo "$MQ" | jq -r '.data.host'); P=$(echo "$MQ" | jq -r '.data.port')
+U=$(echo "$MQ" | jq -r '.data.username'); W=$(echo "$MQ" | jq -r '.data.password')
+VOL=$(jq -r '.volume' /data/options.json)
+[ -f /data/volume ] && VOL=$(cat /data/volume)
+B="ihost_speaker"
+pub() { mosquitto_pub -h "$H" -p "$P" -u "$U" -P "$W" -r -t "$1" -m "$2"; }
+
+DEV='{"identifiers":["ihost_speaker"],"name":"iHost Speaker","manufacturer":"Home","model":"Built-in speaker"}'
+pub "homeassistant/number/ihost_speaker_volume/config" "{\"name\":\"Volume\",\"unique_id\":\"ihost_speaker_volume\",\"command_topic\":\"$B/volume/set\",\"state_topic\":\"$B/volume\",\"min\":0,\"max\":100,\"step\":5,\"unit_of_measurement\":\"%\",\"icon\":\"mdi:volume-high\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/text/ihost_speaker_play/config" "{\"name\":\"Play file\",\"unique_id\":\"ihost_speaker_play\",\"command_topic\":\"$B/play\",\"state_topic\":\"$B/last\",\"icon\":\"mdi:play-circle\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/button/ihost_speaker_stop/config" "{\"name\":\"Stop\",\"unique_id\":\"ihost_speaker_stop\",\"command_topic\":\"$B/stop\",\"icon\":\"mdi:stop-circle\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/binary_sensor/ihost_speaker_playing/config" "{\"name\":\"Playing\",\"unique_id\":\"ihost_speaker_playing\",\"state_topic\":\"$B/playing\",\"device_class\":\"sound\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "$B/volume" "$VOL"; pub "$B/playing" "OFF"; pub "$B/status" "online"
+
+PID=""
+play() {
+  local f="$1"
+  case "$f" in *..*) echo "Refused path: $f"; return;; esac
+  [ "${f:0:1}" = "/" ] || f="/media/$f"
+  if [ ! -f "$f" ]; then echo "Not found: $f"; return; fi
+  [ -n "$PID" ] && kill "$PID" 2>/dev/null
+  local v=$(( VOL * 65536 / 100 ))
+  ( pub "$B/playing" "ON"
+    case "${f,,}" in
+      *.mp3) mpg123 -q -r 44100 --stereo -s "$f" | pacat --format=s16le --rate=44100 --channels=2 --volume=$v ;;
+      *) paplay --volume=$v "$f" ;;
+    esac
+    pub "$B/playing" "OFF" ) &
+  PID=$!
+  echo "Playing $f at $VOL%"
+}
+
+echo "iHost Speaker ready (volume $VOL%)"
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" | while read -r topic payload; do
+  case "$topic" in
+    "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
+    "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
+    "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
+  esac
+done
