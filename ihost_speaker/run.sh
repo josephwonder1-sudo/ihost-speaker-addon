@@ -48,7 +48,14 @@ play() {
 
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
+if [ -z "${PULSE_SERVER:-}" ]; then
+  for sock in /run/audio/pulse.sock /data/audio/pulse.sock /run/pulse/native; do
+    [ -S "$sock" ] && export PULSE_SERVER="unix:$sock" && break
+  done
+fi
 echo "Audio output: ${PULSE_SERVER:-not set}"
+ls -la /run/audio 2>&1 | head -5
+pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
