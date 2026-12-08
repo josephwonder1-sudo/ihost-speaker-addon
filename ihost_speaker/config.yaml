@@ -1,5 +1,5 @@
 name: iHost Speaker
-version: "1.0.3"
+version: "1.1.0"
 slug: ihost_speaker
 description: Play MP3 and WAV files from the Media folder on the iHost built-in speaker
 arch:
@@ -17,5 +17,7 @@ map:
     read_only: true
 options:
   volume: 70
+  enhance: true
 schema:
   volume: int(0,100)
+  enhance: bool

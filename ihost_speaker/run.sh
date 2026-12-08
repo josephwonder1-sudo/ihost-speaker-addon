@@ -12,6 +12,8 @@ U=$(echo "$MQ" | jq -r '.data.username'); W=$(echo "$MQ" | jq -r '.data.password
 echo "MQTT broker: ${H}:${P} (user set: $([ -n "$U" ] && [ "$U" != null ] && echo yes || echo no))"
 if [ -z "$H" ] || [ "$H" = null ]; then echo "Could not read MQTT settings: $(echo "$MQ" | jq -c '{result,message}')"; sleep 30; exit 1; fi
 VOL=$(jq -r '.volume' /data/options.json)
+ENHANCE=$(jq -r '.enhance // true' /data/options.json)
+[ -f /data/enhance ] && ENHANCE=$(cat /data/enhance)
 [ -f /data/volume ] && VOL=$(cat /data/volume)
 B="ihost_speaker"
 pub() { mosquitto_pub -h "$H" -p "$P" -u "$U" -P "$W" -r -t "$1" -m "$2"; }
@@ -21,6 +23,8 @@ pub "homeassistant/number/ihost_speaker_volume/config" "{\"name\":\"Volume\",\"u
 pub "homeassistant/text/ihost_speaker_play/config" "{\"name\":\"Play file\",\"unique_id\":\"ihost_speaker_play\",\"command_topic\":\"$B/play\",\"state_topic\":\"$B/last\",\"icon\":\"mdi:play-circle\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 pub "homeassistant/button/ihost_speaker_stop/config" "{\"name\":\"Stop\",\"unique_id\":\"ihost_speaker_stop\",\"command_topic\":\"$B/stop\",\"icon\":\"mdi:stop-circle\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 pub "homeassistant/binary_sensor/ihost_speaker_playing/config" "{\"name\":\"Playing\",\"unique_id\":\"ihost_speaker_playing\",\"state_topic\":\"$B/playing\",\"device_class\":\"sound\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/switch/ihost_speaker_enhance/config" "{\"name\":\"Sound enhancement\",\"unique_id\":\"ihost_speaker_enhance\",\"command_topic\":\"$B/enhance/set\",\"state_topic\":\"$B/enhance\",\"payload_on\":\"true\",\"payload_off\":\"false\",\"icon\":\"mdi:equalizer\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "$B/enhance" "$ENHANCE"
 pub "$B/volume" "$VOL"; pub "$B/playing" "OFF"; pub "$B/status" "online"
 
 PID=""
@@ -37,13 +41,20 @@ play() {
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
   local v=$(( VOL * 65536 / 100 ))
   ( pub "$B/playing" "ON"
-    case "${f,,}" in
-      *.mp3) mpg123 -q -r 44100 --stereo -s "$f" | pacat --format=s16le --rate=44100 --channels=2 --volume=$v ;;
-      *) paplay --volume=$v "$f" ;;
-    esac
+    if [ "$ENHANCE" = "true" ]; then
+      # Tuned for the iHost's small speaker: drop sub-bass, lift the voice band, compress, limit, mono
+      ffmpeg -nostdin -loglevel error -i "$f" -vn \
+        -af "highpass=f=180,lowpass=f=14000,equalizer=f=350:t=q:w=1.2:g=-3,equalizer=f=2800:t=q:w=1.4:g=4,acompressor=threshold=-20dB:ratio=3:attack=8:release=200:makeup=4,alimiter=limit=0.89" \
+        -ac 1 -ar 44100 -f s16le - | pacat --format=s16le --rate=44100 --channels=1 --volume=$v
+    else
+      case "${f,,}" in
+        *.mp3) mpg123 -q -r 44100 --stereo -s "$f" | pacat --format=s16le --rate=44100 --channels=2 --volume=$v ;;
+        *) paplay --volume=$v "$f" ;;
+      esac
+    fi
     pub "$B/playing" "OFF" ) &
   PID=$!
-  echo "Playing $f at $VOL%"
+  echo "Playing $f at $VOL% (enhance: $ENHANCE)"
 }
 
 echo "iHost Speaker ready (volume $VOL%)"
@@ -56,10 +67,11 @@ fi
 echo "Audio output: ${PULSE_SERVER:-not set}"
 ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
+    "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
   esac
 done
