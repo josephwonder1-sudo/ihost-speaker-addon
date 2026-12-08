@@ -28,7 +28,12 @@ play() {
   local f="$1"
   case "$f" in *..*) echo "Refused path: $f"; return;; esac
   [ "${f:0:1}" = "/" ] || f="/media/$f"
-  if [ ! -f "$f" ]; then echo "Not found: $f"; return; fi
+  if [ ! -f "$f" ]; then
+    local alt
+    alt=$(find /media -maxdepth 3 -type f -iname "*$(basename "$1")*" 2>/dev/null | head -1)
+    [ -z "$alt" ] && alt=$(find /media -maxdepth 3 -type f -iname "$(basename "$1" | cut -c1-6)*" 2>/dev/null | head -1)
+    if [ -n "$alt" ]; then f="$alt"; else echo "Not found: $f"; echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30; return; fi
+  fi
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
   local v=$(( VOL * 65536 / 100 ))
   ( pub "$B/playing" "ON"
@@ -42,6 +47,8 @@ play() {
 }
 
 echo "iHost Speaker ready (volume $VOL%)"
+echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
+echo "Audio output: ${PULSE_SERVER:-not set}"
 mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
