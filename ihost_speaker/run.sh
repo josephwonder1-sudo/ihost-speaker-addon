@@ -1,9 +1,16 @@
 #!/bin/bash
 # iHost Speaker: plays files from /media on the iHost speaker, controlled over MQTT.
 set -u
+# s6-based images keep the supervisor token here instead of the process environment
+if [ -z "${SUPERVISOR_TOKEN:-}" ] && [ -f /run/s6/container_environment/SUPERVISOR_TOKEN ]; then
+  SUPERVISOR_TOKEN=$(cat /run/s6/container_environment/SUPERVISOR_TOKEN)
+fi
+[ -z "${PULSE_SERVER:-}" ] && [ -f /run/s6/container_environment/PULSE_SERVER ] && export PULSE_SERVER=$(cat /run/s6/container_environment/PULSE_SERVER)
 MQ=$(curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/services/mqtt)
 H=$(echo "$MQ" | jq -r '.data.host'); P=$(echo "$MQ" | jq -r '.data.port')
 U=$(echo "$MQ" | jq -r '.data.username'); W=$(echo "$MQ" | jq -r '.data.password')
+echo "MQTT broker: ${H}:${P} (user set: $([ -n "$U" ] && [ "$U" != null ] && echo yes || echo no))"
+if [ -z "$H" ] || [ "$H" = null ]; then echo "Could not read MQTT settings: $(echo "$MQ" | jq -c '{result,message}')"; sleep 30; exit 1; fi
 VOL=$(jq -r '.volume' /data/options.json)
 [ -f /data/volume ] && VOL=$(cat /data/volume)
 B="ihost_speaker"
