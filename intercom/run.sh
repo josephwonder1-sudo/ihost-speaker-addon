@@ -50,10 +50,6 @@ mods=""
 for m in g711 opus g722 pulse alsa contact stun; do [ -f "$MODDIR/$m.so" ] && mods="$mods
 module $m.so"; done
 # Home Assistant already maps ALSA "default" to its PulseAudio for add-ons
-pcm.!default { type pulse }
-ctl.!default { type pulse }
-pcm.pulse { type pulse }
-ctl.pulse { type pulse }
 AUMOD=alsa; AUDEV=default
 [ -f "$MODDIR/pulse.so" ] && AUMOD=pulse && AUDEV=""
 [ -z "$SRC" ] && echo "WARNING: no USB microphone found"
