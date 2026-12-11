@@ -93,6 +93,22 @@ micdiag() {
   echo "=== END ==="
 }
 
+micdiag2() {
+  echo "=== MIC DIAG 2 ==="
+  amixer -c 1 scontrols 2>&1
+  amixer -c 1 sget 'Capture MIC Path' 2>&1 | head -6
+  amixer -c 1 cset name='Capture MIC Path' 'Main Mic' 2>&1 | tail -2
+  amixer -c 1 sget 'Mic Capture Gain' 2>&1 | tail -3
+  for r in 44100 48000 16000; do for ch in 2 1; do
+    rm -f /tmp/t.wav
+    timeout 5 arecord -D hw:1,0 -f S16_LE -r $r -c $ch -d 3 /tmp/t.wav >/tmp/ar.log 2>&1
+    lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+    echo "hw:1,0 r=$r c=$ch -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 120)"
+    [ -n "$lv" ] && break 2
+  done; done
+  echo "=== END 2 ==="
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -105,11 +121,12 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
     "$B/micdiag") micdiag ;;
+    "$B/micdiag2") micdiag2 ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
