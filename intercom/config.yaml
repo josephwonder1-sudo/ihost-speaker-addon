@@ -1,5 +1,5 @@
 name: iHost Intercom
-version: "0.1.1"
+version: "0.1.2"
 slug: ihost_intercom
 description: Two-way intercom. Call the iHost from a SIP app (Linphone) and talk through the USB mic and speaker.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
