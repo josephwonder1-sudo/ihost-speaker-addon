@@ -105,6 +105,26 @@ micdiag2() {
   echo "=== END 2 ==="
 }
 
+micdiag3() {
+  echo "=== MIC DIAG 3 ==="
+  pactl list cards 2>&1 | grep -E "^Card|Name:|alsa.card |output:|input:|Active Profile" | head -40
+  pactl list sources short 2>&1
+  for prof in "output:stereo-fallback+input:stereo-fallback" "input:stereo-fallback+output:stereo-fallback" "output:analog-stereo+input:analog-stereo"; do
+    for card in $(pactl list cards short | awk '{print $2}'); do
+      pactl set-card-profile "$card" "$prof" 2>/dev/null && echo "SET $card -> $prof"
+    done
+  done
+  echo "--- sources after ---"; pactl list sources short 2>&1
+  for src in $(pactl list sources short | awk '{print $2}' | grep -v monitor); do
+    rm -f /tmp/t.wav
+    timeout 4 parecord -d "$src" --channels=1 --rate=16000 --format=s16le --file-format=wav /tmp/t.wav 2>/dev/null
+    lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+    echo "SRC $src -> ${lv:-no audio}"
+  done
+  echo "--- sinks ---"; pactl list sinks short 2>&1; pactl info | grep "Default Sink"
+  echo "=== END 3 ==="
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -117,12 +137,13 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
     "$B/micdiag") micdiag ;;
     "$B/micdiag2") micdiag2 ;;
+    "$B/micdiag3") micdiag3 ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
