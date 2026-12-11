@@ -54,7 +54,6 @@ pcm.!default { type pulse }
 ctl.!default { type pulse }
 pcm.pulse { type pulse }
 ctl.pulse { type pulse }
-ASND
 AUMOD=alsa; AUDEV=default
 [ -f "$MODDIR/pulse.so" ] && AUMOD=pulse && AUDEV=""
 [ -z "$SRC" ] && echo "WARNING: no USB microphone found"
