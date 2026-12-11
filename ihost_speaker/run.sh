@@ -125,6 +125,22 @@ micdiag3() {
   echo "=== END 3 ==="
 }
 
+micdiag4() {
+  echo "=== MIC DIAG 4 ==="
+  SINK=$(pactl list sinks short | awk '/alsa_output.1/{print $2}' | head -1)
+  echo "suspending $SINK"; pactl suspend-sink "$SINK" 1; sleep 1
+  pactl list sinks short
+  for f in S16_LE S32_LE; do for r in 44100 48000; do
+    rm -f /tmp/t.wav
+    timeout 6 arecord -D hw:1,0 -f $f -r $r -c 2 -d 4 /tmp/t.wav >/tmp/ar.log 2>&1
+    lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+    echo "hw:1,0 $f r=$r -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 100)"
+    if [ -n "$lv" ]; then mkdir -p /media/recordings; ffmpeg -nostdin -loglevel error -y -i /tmp/t.wav -ac 1 /media/recordings/mic_test.wav; break 2; fi
+  done; done
+  pactl suspend-sink "$SINK" 0; echo "resumed $SINK"
+  echo "=== END 4 ==="
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -137,13 +153,14 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
     "$B/micdiag") micdiag ;;
     "$B/micdiag2") micdiag2 ;;
     "$B/micdiag3") micdiag3 ;;
+    "$B/micdiag4") micdiag4 ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
