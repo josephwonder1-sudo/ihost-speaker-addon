@@ -41,16 +41,29 @@ fi
 [ -z "$SNK" ] && SNK=$(pactl list sinks short | awk '{print $2}' | grep 'alsa_output.1' | head -1)
 echo "Audio: mic=$SRC speaker=$SNK"
 
+echo "Available baresip modules: $(cat /baresip-modules.txt 2>/dev/null | tr '\n' ' ')"
+echo "Pulse sources:"; pactl list sources short 2>&1
+echo "Pulse sinks:"; pactl list sinks short 2>&1
 mkdir -p /data/baresip
 MODDIR=/usr/lib/baresip/modules
 mods=""
-for m in g711 opus g722 pulse account contact menu stun; do [ -f "$MODDIR/$m.so" ] && mods="$mods
+for m in g711 opus g722 pulse alsa contact stun; do [ -f "$MODDIR/$m.so" ] && mods="$mods
 module $m.so"; done
+# Route ALSA "pulse" device to Home Assistant's PulseAudio
+cat > /etc/asound.conf <<ASND
+pcm.!default { type pulse }
+ctl.!default { type pulse }
+pcm.pulse { type pulse }
+ctl.pulse { type pulse }
+ASND
+AUMOD=alsa; AUDEV=pulse
+[ -f "$MODDIR/pulse.so" ] && AUMOD=pulse && AUDEV=""
+[ -z "$SRC" ] && echo "WARNING: no USB microphone found"
 cat > /data/baresip/config <<CFG
 sip_listen 0.0.0.0:5060
-audio_player pulse,$SNK
-audio_source pulse,$SRC
-audio_alert pulse,$SNK
+audio_player $AUMOD,${AUDEV:-$SNK}
+audio_source $AUMOD,${AUDEV:-$SRC}
+audio_alert $AUMOD,${AUDEV:-$SNK}
 module_path $MODDIR
 $mods
 module_app account.so
