@@ -1,0 +1,22 @@
+name: iHost Intercom
+version: "0.1.0"
+slug: ihost_intercom
+description: Two-way intercom. Call the iHost from a SIP app (Linphone) and talk through the USB mic and speaker.
+url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
+arch:
+  - armv7
+  - aarch64
+  - amd64
+init: false
+startup: services
+boot: auto
+host_network: true
+audio: true
+services:
+  - mqtt:need
+options:
+  extension: home
+  echo_cancel: true
+schema:
+  extension: str
+  echo_cancel: bool

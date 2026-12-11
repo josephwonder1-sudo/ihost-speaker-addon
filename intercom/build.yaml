@@ -1,0 +1,4 @@
+build_from:
+  armv7: alpine:edge
+  aarch64: alpine:edge
+  amd64: alpine:edge
