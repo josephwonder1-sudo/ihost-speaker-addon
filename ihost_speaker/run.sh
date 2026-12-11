@@ -6,11 +6,16 @@ if [ -z "${SUPERVISOR_TOKEN:-}" ] && [ -f /run/s6/container_environment/SUPERVIS
   SUPERVISOR_TOKEN=$(cat /run/s6/container_environment/SUPERVISOR_TOKEN)
 fi
 [ -z "${PULSE_SERVER:-}" ] && [ -f /run/s6/container_environment/PULSE_SERVER ] && export PULSE_SERVER=$(cat /run/s6/container_environment/PULSE_SERVER)
-MQ=$(curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/services/mqtt)
-H=$(echo "$MQ" | jq -r '.data.host'); P=$(echo "$MQ" | jq -r '.data.port')
-U=$(echo "$MQ" | jq -r '.data.username'); W=$(echo "$MQ" | jq -r '.data.password')
-echo "MQTT broker: ${H}:${P} (user set: $([ -n "$U" ] && [ "$U" != null ] && echo yes || echo no))"
-if [ -z "$H" ] || [ "$H" = null ]; then echo "Could not read MQTT settings: $(echo "$MQ" | jq -c '{result,message}')"; sleep 30; exit 1; fi
+# Wait for the MQTT broker (after a reboot it can start later than this add-on).
+while true; do
+  MQ=$(curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/services/mqtt)
+  H=$(echo "$MQ" | jq -r '.data.host'); P=$(echo "$MQ" | jq -r '.data.port')
+  U=$(echo "$MQ" | jq -r '.data.username'); W=$(echo "$MQ" | jq -r '.data.password')
+  if [ -n "$H" ] && [ "$H" != null ]; then break; fi
+  echo "Waiting for MQTT broker: $(echo "$MQ" | jq -c '{result,message}' 2>/dev/null)"; sleep 10
+done
+echo "MQTT broker: ${H}:${P}"
+until mosquitto_pub -h "$H" -p "$P" -u "$U" -P "$W" -t "ihost_speaker/ping" -m "1" 2>/dev/null; do echo "Broker not reachable yet, retrying..."; sleep 5; done
 VOL=$(jq -r '.volume' /data/options.json)
 ENHANCE=$(jq -r '.enhance // true' /data/options.json)
 [ -f /data/enhance ] && ENHANCE=$(cat /data/enhance)
@@ -67,6 +72,8 @@ fi
 echo "Audio output: ${PULSE_SERVER:-not set}"
 ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
+while true; do
+pub "$B/status" "online"
 mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
@@ -74,4 +81,7 @@ mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
   esac
+done
+echo "MQTT connection lost, reconnecting in 5 s..."; sleep 5
+[ -f /data/volume ] && VOL=$(cat /data/volume); [ -f /data/enhance ] && ENHANCE=$(cat /data/enhance)
 done
