@@ -95,16 +95,12 @@ micdiag() {
 
 micdiag2() {
   echo "=== MIC DIAG 2 ==="
-  amixer -c 1 scontrols 2>&1
-  amixer -c 1 sget 'Capture MIC Path' 2>&1 | head -6
-  amixer -c 1 cset name='Capture MIC Path' 'Main Mic' 2>&1 | tail -2
-  amixer -c 1 sget 'Mic Capture Gain' 2>&1 | tail -3
-  for r in 44100 48000 16000; do for ch in 2 1; do
+  timeout 4 arecord -D hw:1,0 --dump-hw-params -d 1 /dev/null 2>&1 | grep -E "FORMAT|CHANNELS|RATE|PERIOD_SIZE|error|busy" | head -8
+  for f in S32_LE S24_LE S16_LE; do for r in 44100 48000; do
     rm -f /tmp/t.wav
-    timeout 5 arecord -D hw:1,0 -f S16_LE -r $r -c $ch -d 3 /tmp/t.wav >/tmp/ar.log 2>&1
+    timeout 5 arecord -D hw:1,0 -f $f -r $r -c 2 -d 3 /tmp/t.wav >/tmp/ar.log 2>&1
     lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
-    echo "hw:1,0 r=$r c=$ch -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 120)"
-    [ -n "$lv" ] && break 2
+    echo "hw:1,0 $f r=$r -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 100)"
   done; done
   echo "=== END 2 ==="
 }
