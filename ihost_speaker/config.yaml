@@ -1,5 +1,5 @@
 name: iHost Speaker
-version: "1.2.0"
+version: "1.2.1"
 slug: ihost_speaker
 description: Play MP3 and WAV files from the Media folder on the iHost built-in speaker
 arch:
@@ -10,6 +10,13 @@ init: false
 startup: services
 boot: auto
 audio: true
+devices:
+  - /dev/snd/controlC0
+  - /dev/snd/controlC1
+  - /dev/snd/pcmC0D0c
+  - /dev/snd/pcmC0D1c
+  - /dev/snd/pcmC1D0c
+  - /dev/snd/timer
 services:
   - mqtt:need
 map:
