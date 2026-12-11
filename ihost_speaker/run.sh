@@ -29,6 +29,9 @@ pub "homeassistant/text/ihost_speaker_play/config" "{\"name\":\"Play file\",\"un
 pub "homeassistant/button/ihost_speaker_stop/config" "{\"name\":\"Stop\",\"unique_id\":\"ihost_speaker_stop\",\"command_topic\":\"$B/stop\",\"icon\":\"mdi:stop-circle\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 pub "homeassistant/binary_sensor/ihost_speaker_playing/config" "{\"name\":\"Playing\",\"unique_id\":\"ihost_speaker_playing\",\"state_topic\":\"$B/playing\",\"device_class\":\"sound\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 pub "homeassistant/switch/ihost_speaker_enhance/config" "{\"name\":\"Sound enhancement\",\"unique_id\":\"ihost_speaker_enhance\",\"command_topic\":\"$B/enhance/set\",\"state_topic\":\"$B/enhance\",\"payload_on\":\"true\",\"payload_off\":\"false\",\"icon\":\"mdi:equalizer\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/button/ihost_speaker_record/config" "{\"name\":\"Record 5 seconds\",\"unique_id\":\"ihost_speaker_record\",\"command_topic\":\"$B/record\",\"payload_press\":\"5\",\"icon\":\"mdi:microphone\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/sensor/ihost_speaker_mic_level/config" "{\"name\":\"Mic level\",\"unique_id\":\"ihost_speaker_mic_level\",\"state_topic\":\"$B/mic/level\",\"unit_of_measurement\":\"dB\",\"icon\":\"mdi:microphone\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+pub "homeassistant/sensor/ihost_speaker_mic_peak/config" "{\"name\":\"Mic peak\",\"unique_id\":\"ihost_speaker_mic_peak\",\"state_topic\":\"$B/mic/peak\",\"unit_of_measurement\":\"dB\",\"icon\":\"mdi:waveform\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 pub "$B/enhance" "$ENHANCE"
 pub "$B/volume" "$VOL"; pub "$B/playing" "OFF"; pub "$B/status" "online"
 
@@ -62,6 +65,20 @@ play() {
   echo "Playing $f at $VOL% (enhance: $ENHANCE)"
 }
 
+record() {
+  local secs=${1:-5}; secs=${secs%.*}; [ "$secs" -gt 0 ] 2>/dev/null || secs=5; [ "$secs" -gt 30 ] && secs=30
+  mkdir -p /media/recordings
+  local out=/media/recordings/last.wav
+  echo "Recording $secs s from the microphone..."
+  pub "$B/mic/recording" "ON"
+  timeout "$secs" parecord --channels=1 --rate=16000 --format=s16le --file-format=wav "$out" 2>&1 | head -3
+  local st; st=$(ffmpeg -nostdin -hide_banner -i "$out" -af volumedetect -f null - 2>&1)
+  local mean=$(echo "$st" | grep -o 'mean_volume: [-0-9.]*' | awk '{print $2}')
+  local peak=$(echo "$st" | grep -o 'max_volume: [-0-9.]*' | awk '{print $2}')
+  echo "Recorded $out ($(stat -c %s "$out" 2>/dev/null) bytes) mean=${mean} dB peak=${peak} dB"
+  pub "$B/mic/level" "${mean:-unknown}"; pub "$B/mic/peak" "${peak:-unknown}"; pub "$B/mic/recording" "OFF"
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -74,9 +91,10 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
+    "$B/record") record "$payload" ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
