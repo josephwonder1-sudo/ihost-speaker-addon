@@ -153,9 +153,10 @@ bt_publish() {
 }
 bt_set() {
   local id; id=$(bt_entry); [ -z "$id" ] && { echo "Bluetooth integration not found"; return; }
+  pub "$B/bluetooth" "$1"
   if [ "$1" = "ON" ]; then ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":null}" >/dev/null
   else ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":\"user\"}" >/dev/null; fi
-  echo "Bluetooth set $1"; sleep 2; bt_publish
+  echo "Bluetooth set $1"; ( sleep 15; bt_publish ) &
 }
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 bt_publish
