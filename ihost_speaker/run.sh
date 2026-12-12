@@ -141,6 +141,25 @@ micdiag4() {
   echo "=== END 4 ==="
 }
 
+# ---- Bluetooth on/off switch (enables/disables HA's Bluetooth integration) ----
+ws() { # send one HA websocket command (JSON) and print the result message
+  printf '%s\n%s\n' "{\"type\":\"auth\",\"access_token\":\"$SUPERVISOR_TOKEN\"}" "$1" | timeout 8 websocat -t -n ws://supervisor/core/websocket 2>/dev/null | grep '"id":1' | head -1
+}
+bt_entry() { ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}' | jq -r '.result[0].entry_id // empty'; }
+bt_publish() {
+  local r; r=$(ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}')
+  local dis; dis=$(echo "$r" | jq -r '.result[0].disabled_by // "none"')
+  [ "$dis" = "none" ] && pub "$B/bluetooth" "ON" || pub "$B/bluetooth" "OFF"
+}
+bt_set() {
+  local id; id=$(bt_entry); [ -z "$id" ] && { echo "Bluetooth integration not found"; return; }
+  if [ "$1" = "ON" ]; then ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":null}" >/dev/null
+  else ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":\"user\"}" >/dev/null; fi
+  echo "Bluetooth set $1"; sleep 2; bt_publish
+}
+pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
+bt_publish
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -153,7 +172,7 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" -t "$B/bluetooth/set" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
@@ -161,6 +180,7 @@ mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$
     "$B/micdiag2") micdiag2 ;;
     "$B/micdiag3") micdiag3 ;;
     "$B/micdiag4") micdiag4 ;;
+    "$B/bluetooth/set") bt_set "$payload" ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
     "$B/volume/set") VOL=${payload%.*}; echo "$VOL" > /data/volume; pub "$B/volume" "$VOL" ;;
