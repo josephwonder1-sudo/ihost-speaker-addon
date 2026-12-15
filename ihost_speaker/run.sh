@@ -150,18 +150,33 @@ ws() { # send one HA websocket command (JSON) and print the result message
   printf '%s\n%s\n' "{\"type\":\"auth\",\"access_token\":\"$SUPERVISOR_TOKEN\"}" "$1" | timeout 8 websocat -t -n ws://supervisor/core/websocket 2>/dev/null | grep '"id":1' | head -1
 }
 bt_entry() { ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}' | jq -r '.result[0].entry_id // empty'; }
+bt_radio() { # block/unblock the Bluetooth radio itself (powers the chip off/on)
+  if command -v rfkill >/dev/null 2>&1; then
+    if [ "$1" = "OFF" ]; then rfkill block bluetooth 2>&1 | head -2; else rfkill unblock bluetooth 2>&1 | head -2; fi
+    echo "Bluetooth radio: $(rfkill list bluetooth 2>/dev/null | grep -o 'Soft blocked: [a-z]*' | head -1)"
+  fi
+}
 bt_publish() {
   local r; r=$(ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}')
   local dis; dis=$(echo "$r" | jq -r '.result[0].disabled_by // "none"')
-  [ "$dis" = "none" ] && pub "$B/bluetooth" "ON" || pub "$B/bluetooth" "OFF"
+  local blk; blk=$(rfkill list bluetooth 2>/dev/null | grep -c 'Soft blocked: yes')
+  if [ "$dis" = "none" ] && [ "${blk:-0}" = "0" ]; then pub "$B/bluetooth" "ON"; else pub "$B/bluetooth" "OFF"; fi
 }
 bt_set() {
-  local id; id=$(bt_entry); [ -z "$id" ] && { echo "Bluetooth integration not found"; return; }
+  echo "$1" > /data/bluetooth
   pub "$B/bluetooth" "$1"
-  if [ "$1" = "ON" ]; then ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":null}" >/dev/null
-  else ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":\"user\"}" >/dev/null; fi
+  local id; id=$(bt_entry)
+  if [ "$1" = "ON" ]; then
+    bt_radio ON; sleep 2
+    [ -n "$id" ] && ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":null}" >/dev/null
+  else
+    [ -n "$id" ] && ws "{\"id\":1,\"type\":\"config_entries/disable\",\"entry_id\":\"$id\",\"disabled_by\":\"user\"}" >/dev/null
+    sleep 2; bt_radio OFF
+  fi
   echo "Bluetooth set $1"; ( sleep 15; bt_publish ) &
 }
+# re-apply the saved choice at start (rfkill is reset by a reboot)
+[ "$(cat /data/bluetooth 2>/dev/null)" = "OFF" ] && bt_radio OFF
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 bt_publish
 
