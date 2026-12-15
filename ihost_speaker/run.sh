@@ -180,6 +180,43 @@ bt_set() {
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 ( sleep 8; bt_publish ) &
 
+# ---- Water heater extra data ----
+# HA's Tuya integration receives "work_state" (heating/standby) and "fault" from the heater
+# but does not create entities for them. Read them from the integration's device diagnostics
+# every 20 s and publish them as MQTT sensors.
+core() { curl -s -m 15 -H "Authorization: Bearer $SUPERVISOR_TOKEN" -H "Content-Type: application/json" "$@"; }
+wh_loop() {
+  local WD='{"identifiers":["water_heater_extra"],"name":"Water heater data","manufacturer":"Tuya","model":"Water Heater-40430"}'
+  local AV="\"availability\":[{\"topic\":\"$B/status\"},{\"topic\":\"$B/wh/online\"}],\"availability_mode\":\"all\""
+  pub "homeassistant/binary_sensor/water_heater_heating/config" "{\"name\":\"Heating now\",\"unique_id\":\"water_heater_heating\",\"object_id\":\"water_heater_heating\",\"state_topic\":\"$B/wh/heating\",\"device_class\":\"heat\",\"icon\":\"mdi:fire\",$AV,\"device\":$WD}"
+  pub "homeassistant/sensor/water_heater_work_state/config" "{\"name\":\"Work state\",\"unique_id\":\"water_heater_work_state\",\"object_id\":\"water_heater_work_state\",\"state_topic\":\"$B/wh/work_state\",\"icon\":\"mdi:water-boiler\",\"entity_category\":\"diagnostic\",$AV,\"device\":$WD}"
+  pub "homeassistant/sensor/water_heater_fault/config" "{\"name\":\"Fault code\",\"unique_id\":\"water_heater_fault\",\"object_id\":\"water_heater_fault\",\"state_topic\":\"$B/wh/fault\",\"icon\":\"mdi:alert-circle-outline\",\"entity_category\":\"diagnostic\",$AV,\"device\":$WD}"
+  local ids="" url="" j st last=""
+  while true; do
+    if [ -z "$url" ]; then
+      ids=$(core -X POST -d '{"template":"{{ config_entry_id(\"climate.water_heater\") }} {{ device_id(\"climate.water_heater\") }}"}' http://supervisor/core/api/template)
+      set -- $ids
+      if [ $# -eq 2 ] && [ "$1" != None ] && [ "$2" != None ]; then
+        url="http://supervisor/core/api/diagnostics/config_entry/$1/device/$2"; echo "Water heater data: polling diagnostics"
+      else echo "Water heater data: climate.water_heater not found ($ids)"; sleep 120; continue; fi
+    fi
+    j=$(core "$url")
+    st=$(echo "$j" | jq -c '{o:.data.online, w:.data.status.work_state, f:.data.status.fault}' 2>/dev/null)
+    if [ -z "$st" ] || [ "$(echo "$st" | jq -r '.w')" = null ]; then
+      echo "Water heater data: read failed, will retry"; url=""; pub "$B/wh/online" "offline"; sleep 60; continue
+    fi
+    if [ "$st" != "$last" ]; then
+      last="$st"
+      if [ "$(echo "$st" | jq -r '.o')" = true ]; then pub "$B/wh/online" "online"; else pub "$B/wh/online" "offline"; fi
+      pub "$B/wh/work_state" "$(echo "$st" | jq -r '.w')"
+      pub "$B/wh/fault" "$(echo "$st" | jq -r '.f')"
+      if [ "$(echo "$st" | jq -r '.w')" = heating ]; then pub "$B/wh/heating" "ON"; else pub "$B/wh/heating" "OFF"; fi
+    fi
+    sleep 20
+  done
+}
+( sleep 10; wh_loop ) &
+
 micdiag5() {
   echo "=== MIC DIAG 5 ==="
   SINK=$(pactl list sinks short | awk '/alsa_output.1/{print $2}' | head -1)
