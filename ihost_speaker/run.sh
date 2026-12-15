@@ -180,6 +180,34 @@ bt_set() {
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 bt_publish
 
+micdiag5() {
+  echo "=== MIC DIAG 5 ==="
+  SINK=$(pactl list sinks short | awk '/alsa_output.1/{print $2}' | head -1)
+  try() { # $1=label, rest = arecord args
+    local lab="$1"; shift; rm -f /tmp/t.wav
+    timeout 7 arecord -D hw:1,0 -d 3 "$@" /tmp/t.wav >/tmp/ar.log 2>&1
+    local lv; lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+    echo "$lab -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 90)"
+    [ -n "$lv" ] && { mkdir -p /media/recordings; ffmpeg -nostdin -loglevel error -y -i /tmp/t.wav -ac 1 /media/recordings/mic_test.wav; }
+  }
+  echo "-- A: speaker released, explicit buffer sizes"
+  pactl suspend-sink "$SINK" 1; sleep 1
+  for ps in 256 512 1024; do try "A S16 44.1k period=$ps" -f S16_LE -r 44100 -c 2 --period-size=$ps --buffer-size=$((ps*4)); done
+  try "A S16 48k period=1024" -f S16_LE -r 48000 -c 2 --period-size=1024 --buffer-size=4096
+  try "A S32 48k period=1024" -f S32_LE -r 48000 -c 2 --period-size=1024 --buffer-size=4096
+  echo "-- B: raw playback of silence running at the same time (shared clock)"
+  ( timeout 9 aplay -D hw:1,0 -f S16_LE -r 44100 -c 2 /dev/zero >/tmp/ap.log 2>&1 & ); sleep 1
+  try "B S16 44.1k while playing" -f S16_LE -r 44100 -c 2 --period-size=1024 --buffer-size=4096
+  echo "   playback: $(head -c 100 /tmp/ap.log | tr '\n' ' ')"
+  sleep 5
+  pactl suspend-sink "$SINK" 0
+  echo "-- C: speaker playing silence through Home Assistant audio at the same time"
+  ( timeout 9 pacat --format=s16le --rate=44100 --channels=2 --volume=0 < /dev/zero & ); sleep 1
+  try "C S16 44.1k while HA plays" -f S16_LE -r 44100 -c 2 --period-size=1024 --buffer-size=4096
+  sleep 5
+  echo "=== END 5 ==="
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -200,6 +228,7 @@ mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$
     "$B/micdiag2") micdiag2 ;;
     "$B/micdiag3") micdiag3 ;;
     "$B/micdiag4") micdiag4 ;;
+    "$B/micdiag5") micdiag5 ;;
     "$B/bluetooth/set") bt_set "$payload" ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
