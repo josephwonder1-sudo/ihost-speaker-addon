@@ -178,7 +178,7 @@ bt_set() {
 # re-apply the saved choice at start (rfkill is reset by a reboot)
 [ "$(cat /data/bluetooth 2>/dev/null)" = "OFF" ] && ( bt_radio OFF ) &
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
-bt_publish
+( sleep 8; bt_publish ) &
 
 micdiag5() {
   echo "=== MIC DIAG 5 ==="
