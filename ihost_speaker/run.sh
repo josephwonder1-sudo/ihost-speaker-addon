@@ -220,7 +220,7 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" -t "$B/bluetooth/set" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" -t "$B/bluetooth/set" -t "$B/micdiag5" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
