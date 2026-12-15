@@ -152,14 +152,14 @@ ws() { # send one HA websocket command (JSON) and print the result message
 bt_entry() { ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}' | jq -r '.result[0].entry_id // empty'; }
 bt_radio() { # block/unblock the Bluetooth radio itself (powers the chip off/on)
   if command -v rfkill >/dev/null 2>&1; then
-    if [ "$1" = "OFF" ]; then rfkill block bluetooth 2>&1 | head -2; else rfkill unblock bluetooth 2>&1 | head -2; fi
-    echo "Bluetooth radio: $(rfkill list bluetooth 2>/dev/null | grep -o 'Soft blocked: [a-z]*' | head -1)"
+    if [ "$1" = "OFF" ]; then timeout 5 rfkill block bluetooth 2>&1 | head -2; else timeout 5 rfkill unblock bluetooth 2>&1 | head -2; fi
+    echo "Bluetooth radio: $(timeout 5 rfkill list bluetooth 2>/dev/null | grep -o 'Soft blocked: [a-z]*' | head -1)"
   fi
 }
 bt_publish() {
   local r; r=$(ws '{"id":1,"type":"config_entries/get","domain":"bluetooth"}')
   local dis; dis=$(echo "$r" | jq -r '.result[0].disabled_by // "none"')
-  local blk; blk=$(rfkill list bluetooth 2>/dev/null | grep -c 'Soft blocked: yes')
+  local blk; blk=$(timeout 5 rfkill list bluetooth 2>/dev/null | grep -c 'Soft blocked: yes')
   if [ "$dis" = "none" ] && [ "${blk:-0}" = "0" ]; then pub "$B/bluetooth" "ON"; else pub "$B/bluetooth" "OFF"; fi
 }
 bt_set() {
@@ -176,7 +176,7 @@ bt_set() {
   echo "Bluetooth set $1"; ( sleep 15; bt_publish ) &
 }
 # re-apply the saved choice at start (rfkill is reset by a reboot)
-[ "$(cat /data/bluetooth 2>/dev/null)" = "OFF" ] && bt_radio OFF
+[ "$(cat /data/bluetooth 2>/dev/null)" = "OFF" ] && ( bt_radio OFF ) &
 pub "homeassistant/switch/ihost_bluetooth/config" "{\"name\":\"Bluetooth\",\"unique_id\":\"ihost_bluetooth\",\"command_topic\":\"$B/bluetooth/set\",\"state_topic\":\"$B/bluetooth\",\"icon\":\"mdi:bluetooth\",\"availability_topic\":\"$B/status\",\"device\":$DEV}"
 bt_publish
 
