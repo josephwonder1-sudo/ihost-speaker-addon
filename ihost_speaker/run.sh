@@ -38,6 +38,10 @@ pub "$B/volume" "$VOL"; pub "$B/playing" "OFF"; pub "$B/status" "online"
 PID=""
 play() {
   local f="$1"
+  # Keep the iHost speaker output itself at full volume and unmuted (it can drift down);
+  # the per-sound volume (adhan / dua / chime sliders) is applied to the stream.
+  pactl set-sink-mute @DEFAULT_SINK@ 0 2>/dev/null
+  pactl set-sink-volume @DEFAULT_SINK@ 100% 2>/dev/null
   case "$f" in *..*) echo "Refused path: $f"; return;; esac
   [ "${f:0:1}" = "/" ] || f="/media/$f"
   if [ ! -f "$f" ]; then
