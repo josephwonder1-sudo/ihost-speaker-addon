@@ -30,7 +30,7 @@ for repo in $(jq -r '.repositories[]? // empty' /data/options.json); do
   rm -rf "$W"
 done
 if [ "$(jq -r '.scan_network // false' /data/options.json)" = true ]; then
-  net=$(ip -4 route | awk '/ src / && !/docker|hassio/ {print $1; exit}')
+  net=$(ip -4 route | awk '$1 ~ /\// && !/docker|hassio|veth|172\.30\./ {print $1; exit}')
   echo "=== Devices on $net"
   nmap -sn -n "$net" 2>/dev/null | awk '/scan report for/{ip=$5} /MAC Address/{m=$3; $1=$2=$3=""; print ip, m, $0}'
   echo "=== Open Samsung appliance ports (8888 = older HTTPS API)"
