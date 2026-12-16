@@ -5,7 +5,7 @@
 set -u
 CC=/homeassistant/custom_components
 mkdir -p "$CC"
-for repo in $(jq -r '.repositories[]' /data/options.json); do
+for repo in $(jq -r '.repositories[]? // empty' /data/options.json); do
   echo "=== $repo"
   rel=$(curl -sfL -m 30 "https://api.github.com/repos/$repo/releases/latest") || { echo "Could not read releases of $repo"; continue; }
   tag=$(echo "$rel" | jq -r '.tag_name')
@@ -29,4 +29,11 @@ for repo in $(jq -r '.repositories[]' /data/options.json); do
   echo "Installed $domain $(jq -r '.version' "$CC/$domain/manifest.json") from $repo $tag"
   rm -rf "$W"
 done
+if [ "$(jq -r '.scan_network // false' /data/options.json)" = true ]; then
+  net=$(ip -4 route | awk '/ src / && !/docker|hassio/ {print $1; exit}')
+  echo "=== Devices on $net"
+  nmap -sn -n "$net" 2>/dev/null | awk '/scan report for/{ip=$5} /MAC Address/{m=$3; $1=$2=$3=""; print ip, m, $0}'
+  echo "=== Open Samsung appliance ports (8888 = older HTTPS API)"
+  nmap -n -Pn -p 8888,8889 --open "$net" 2>/dev/null | awk '/scan report for/{ip=$5} /open/{print ip, $1}'
+fi
 echo "Done. Restart Home Assistant to load new or updated integrations."
