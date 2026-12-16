@@ -1,7 +1,7 @@
 name: Integration installer
-version: "1.0.0"
+version: "1.0.1"
 slug: integration_installer
-description: Installs or updates custom integrations from their GitHub releases into /config/custom_components (no HACS needed), then stops.
+description: Installs or updates custom integrations from their GitHub releases into /homeassistant/custom_components (no HACS needed), then stops.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
 arch:
   - armv7

@@ -3,7 +3,7 @@
 # Uses the latest release: the zip asset named in hacs.json when zip_release is set,
 # otherwise the custom_components/<domain> folder from the release source archive.
 set -u
-CC=/config/custom_components
+CC=/homeassistant/custom_components
 mkdir -p "$CC"
 for repo in $(jq -r '.repositories[]' /data/options.json); do
   echo "=== $repo"
