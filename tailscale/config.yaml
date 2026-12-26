@@ -1,7 +1,7 @@
 name: Tailscale (iHost)
-version: "1.0.0"
+version: "1.1.0"
 slug: tailscale_ihost
-description: Reach Home Assistant from anywhere through your private Tailscale network (32-bit iHost build).
+description: Reach Home Assistant from anywhere through your private Tailscale network (32-bit iHost build), with optional exit node (VPN) and self-healing.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
 arch:
   - armv7
@@ -16,7 +16,11 @@ privileged:
   - NET_RAW
 devices:
   - /dev/net/tun
+services:
+  - mqtt:want
 options:
   hostname: homeassistant
+  exit_node: false
 schema:
   hostname: str
+  exit_node: bool
