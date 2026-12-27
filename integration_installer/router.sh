@@ -74,6 +74,12 @@ dump(){ # read-only: print the settings objects of a router page, never keys or 
     | grep -viE "wpa|psk|key|wep|pass|pwd|secret|radius|token|ntp|cert" | sed 's/[[:space:]]\+/ /g' | sort -u | head -80
   echo "=== END DUMP"
 }
+grepdump(){ # read-only: "page|regex" -> matching lines of a router page (secrets filtered out)
+  local pg="${1%%|*}" rx="${1#*|}"
+  get "$pg"; echo "=== GREP $pg"
+  tr ';' '\n' </tmp/pg | grep -E "$rx" | grep -viE "psk|wpakey|keypass|presharedkey|password|pwd|secret" | sed 's/[[:space:]]\+/ /g' | cut -c1-300 | head -60
+  echo "=== END GREP"
+}
 poll(){
   local ms; ms=$(ping -c 2 -W 3 1.1.1.1 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
   [ -z "$ms" ] && ms=$(ping -c 2 -W 3 8.8.8.8 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
@@ -104,5 +110,5 @@ poll(){
   done
 }
 login && { echo "Router monitor: logged in to $GW"; find_reset; } || echo "Router monitor: login failed (check router_user / router_password)"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/restart" -t "$B/dump" | while read -r t pl; do case "$t" in "$B/restart") restart ;; "$B/dump") dump "$pl" ;; esac; done &
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/restart" -t "$B/dump" -t "$B/grep" | while read -r t pl; do case "$t" in "$B/restart") restart ;; "$B/dump") dump "$pl" ;; "$B/grep") grepdump "$pl" ;; esac; done &
 while true; do poll; sleep 60; done
