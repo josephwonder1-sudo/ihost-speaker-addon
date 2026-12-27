@@ -84,3 +84,4 @@ if [ "$(jq -r '.router_test // false' /data/options.json)" = true ]; then
 fi
 
 echo "Done. Restart Home Assistant to load new or updated integrations."
+if [ "$(jq -r '.router_monitor // false' /data/options.json)" = true ]; then exec /router.sh; fi
