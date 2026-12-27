@@ -80,6 +80,15 @@ grepdump(){ # read-only: "page|regex" -> matching lines of a router page (secret
   tr ';' '\n' </tmp/pg | grep -E "$rx" | grep -viE "psk|wpakey|keypass|presharedkey|password|pwd|secret" | sed 's/[[:space:]]\+/ /g' | cut -c1-300 | head -60
   echo "=== END GREP"
 }
+setcgi(){ # "page|action|k=v&k=v": POST a settings form exactly like the router page does (token taken from that page)
+  local pg="${1%%|*}" rest="${1#*|}"; local act="${rest%%|*}" kv="${rest#*|}"
+  get "$pg"; local tk; tk=$(grep -oE 'id="hwonttoken" value="[^"]+' /tmp/pg | sed 's/.*value="//' | head -1)
+  local args=() IFS='&'; for p in $kv; do args+=(--data-urlencode "$p"); done; unset IFS
+  echo "=== SET $act ($kv)"
+  curl -s -m 20 -b $CJ -o /tmp/sr -w 'HTTP %{http_code}\n' -X POST "http://$GW$(dirname "$pg")/$act" "${args[@]}" --data-urlencode "x.X_HW_Token=$tk"
+  echo "reply: $(tr -d '\r\n' </tmp/sr | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-200)"; echo "=== END SET"
+}
+lanprobe(){ for ip in $1; do echo "--- $ip: $(curl -s -m 5 -L "http://$ip/" | grep -oiE '<title>[^<]*|(TL-|RE[0-9]{3}|Mercusys|MW[0-9]{3}|Tenda|Xiaomi|Mi Repeater|TP-Link|Huawei|ZTE|Netis|Wavlink|COMFAST|D-Link|Totolink|Linksys|repeater|extender)[^"<]{0,30}' | sort -u | head -5 | tr '\n' ' ')"; done; echo "=== END PROBE"; }
 poll(){
   local ms; ms=$(ping -c 2 -W 3 1.1.1.1 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
   [ -z "$ms" ] && ms=$(ping -c 2 -W 3 8.8.8.8 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
@@ -110,5 +119,5 @@ poll(){
   done
 }
 login && { echo "Router monitor: logged in to $GW"; find_reset; } || echo "Router monitor: login failed (check router_user / router_password)"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/restart" -t "$B/dump" -t "$B/grep" | while read -r t pl; do case "$t" in "$B/restart") restart ;; "$B/dump") dump "$pl" ;; "$B/grep") grepdump "$pl" ;; esac; done &
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/restart" -t "$B/dump" -t "$B/grep" -t "$B/set" -t "$B/probe" | while read -r t pl; do case "$t" in "$B/restart") restart ;; "$B/dump") dump "$pl" ;; "$B/grep") grepdump "$pl" ;; "$B/set") setcgi "$pl" ;; "$B/probe") lanprobe "$pl" ;; esac; done &
 while true; do poll; sleep 60; done
