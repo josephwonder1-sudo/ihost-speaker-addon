@@ -5,6 +5,9 @@ O=/data/options.json
 GW=$(ip -4 route | awk '/^default/ && !/docker|hassio/ {print $3; exit}')
 RU=$(jq -r '.router_user // empty' $O); RP=$(jq -r '.router_password // empty' $O)
 TRACK=$(jq -r '(.track_macs // []) | map(ascii_downcase) | join(" ")' $O)
+for f in /run/s6/container_environment/SUPERVISOR_TOKEN /var/run/s6/container_environment/SUPERVISOR_TOKEN; do [ -z "${SUPERVISOR_TOKEN:-}" ] && [ -r "$f" ] && SUPERVISOR_TOKEN=$(cat "$f"); done
+SUPERVISOR_TOKEN=${SUPERVISOR_TOKEN:-${HASSIO_TOKEN:-}}
+[ -z "$SUPERVISOR_TOKEN" ] && echo "Router monitor: no Supervisor token; env has: $(env | cut -d= -f1 | grep -iE "token|super|hassio" | tr "\n" " ")"
 MQ=$(curl -s -H "Authorization: Bearer $SUPERVISOR_TOKEN" http://supervisor/services/mqtt | jq -r '.data // empty')
 [ -z "$MQ" ] && { echo "Router monitor: no MQTT broker, stopping"; exit 0; }
 H=$(echo "$MQ"|jq -r .host); P=$(echo "$MQ"|jq -r .port); U=$(echo "$MQ"|jq -r .username); W=$(echo "$MQ"|jq -r .password)

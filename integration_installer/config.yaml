@@ -1,5 +1,5 @@
 name: Home network tools
-version: "1.5.1"
+version: "1.5.2"
 slug: integration_installer
 description: Home network tools - router monitor and restart (Huawei ONT), network scan, Wi-Fi diagnostics, and custom integration installer (no HACS).
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
@@ -12,6 +12,7 @@ startup: services
 boot: auto
 host_network: true
 hassio_api: true
+homeassistant_api: true
 services:
   - mqtt:want
 
