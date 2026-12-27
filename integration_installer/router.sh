@@ -66,6 +66,14 @@ restart(){
   curl -s -m 15 -b $CJ -o /tmp/rr -w 'HTTP %{http_code}\n' -X POST "$url" --data-urlencode "x.X_HW_Token=$tk"
   pub "$B/internet" OFF
 }
+dump(){ # read-only: print the settings objects of a router page, never keys or passwords
+  local pg="$1"
+  if [ "$pg" = menu ]; then get /asp/getMenuArray.asp; echo "=== MENU"; grep -oE "html/[A-Za-z0-9_/]+\.asp" /tmp/pg | sort -u | tr '\n' ' '; echo; echo "=== END DUMP"; return; fi
+  get "$pg"; echo "=== DUMP $pg ($(wc -c </tmp/pg) bytes)"
+  grep -oE "(new [A-Za-z0-9_]+\([^;]{0,400}|var [A-Za-z0-9_]+ ?= ?['\"][^'\"]{0,60}['\"])" /tmp/pg \
+    | grep -viE "wpa|psk|key|wep|pass|pwd|secret|radius|token|ntp|cert" | sed 's/[[:space:]]\+/ /g' | sort -u | head -80
+  echo "=== END DUMP"
+}
 poll(){
   local ms; ms=$(ping -c 2 -W 3 1.1.1.1 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
   [ -z "$ms" ] && ms=$(ping -c 2 -W 3 8.8.8.8 2>/dev/null | awk -F/ '/rtt/{printf "%.0f",$5}')
@@ -96,5 +104,5 @@ poll(){
   done
 }
 login && { echo "Router monitor: logged in to $GW"; find_reset; } || echo "Router monitor: login failed (check router_user / router_password)"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -t "$B/restart" | while read -r _; do restart; done &
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/restart" -t "$B/dump" | while read -r t pl; do case "$t" in "$B/restart") restart ;; "$B/dump") dump "$pl" ;; esac; done &
 while true; do poll; sleep 60; done
