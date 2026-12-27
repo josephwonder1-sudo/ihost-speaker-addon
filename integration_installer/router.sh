@@ -43,14 +43,18 @@ get(){ # fetch a page; re-login once if the session has expired
   curl -s -m 15 -b $CJ -o /tmp/pg "http://$GW$1"
   if ! grep -q "new \|hwonttoken\|Onttoken" /tmp/pg; then login && curl -s -m 15 -b $CJ -o /tmp/pg "http://$GW$1"; fi
 }
-find_reset(){ # find the page holding the device reboot form (ResetBoard) from the menu
+find_reset(){ # find the restart-only reboot form (x=...ResetBoard) in the menu pages; never one that also sets other values
   get /asp/getMenuArray.asp
-  for p in $(grep -oE "html/[A-Za-z0-9_/]+\.asp" /tmp/pg | sort -u); do
+  local all="" p a
+  for p in $(grep -oE "html/[A-Za-z0-9_/]+\.asp" /tmp/pg | sort -u) html/ssmp/devmanage/cfgfile.asp html/ssmp/accoutcfg/ontmngt.asp; do
     get "/$p"
-    a=$(grep -oE "[A-Za-z0-9_./]*(set|reset)[A-Za-z]*\.cgi\?[^\"' ]*ResetBoard[^\"' ]*" /tmp/pg | head -1)
-    if [ -n "$a" ]; then RESET_PAGE="/$p"; RESET_ACTION="$a"; echo "Reboot form: $RESET_PAGE -> $RESET_ACTION"; return; fi
+    for a in $(grep -oE "[A-Za-z0-9_./]*(set|reset)[A-Za-z]*\.cgi\?[^\"' ]*ResetBoard[^\"' ]*" /tmp/pg | sort -u); do
+      all="$all\n  /$p -> $a"
+      if [ -z "$RESET_ACTION" ] && echo "$a" | grep -qE "\?x=InternetGatewayDevice\.X_HW_DEBUG\.SMP\.DM\.ResetBoard(&RequestFile=[^&]*)?$"; then RESET_PAGE="/$p"; RESET_ACTION="$a"; fi
+    done
   done
-  echo "Reboot form not found in the menu pages"
+  echo -e "Reboot forms found:${all:- none}"
+  [ -n "$RESET_ACTION" ] && echo "Using restart-only form: $RESET_PAGE -> $RESET_ACTION" || echo "No restart-only form found: the restart button stays disabled"
 }
 restart(){
   [ -z "$RESET_ACTION" ] && find_reset
