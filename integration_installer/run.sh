@@ -58,4 +58,24 @@ if [ "$(jq -r '.router_probe // false' /data/options.json)" = true ]; then
   done
   echo "=== Internet check"; ping -c 3 -W 2 1.1.1.1 2>&1 | tail -2
 fi
+# ---- Huawei ONT (HG8145 family) login test: the user types router_user / router_password in Configuration ----
+if [ "$(jq -r '.router_test // false' /data/options.json)" = true ]; then
+  gw=$(ip -4 route | awk '/^default/ && !/docker|hassio/ {print $3; exit}')
+  RU=$(jq -r '.router_user // empty' /data/options.json); RP=$(jq -r '.router_password // empty' /data/options.json)
+  echo "=== Router login test ($gw, user set: $([ -n "$RU" ] && echo yes || echo no))"
+  CJ=/tmp/rcj; rm -f $CJ
+  echo "--- login page scripts (login-related lines)"
+  curl -s -m 10 -c $CJ "http://$gw/" | grep -iE "GetRandCount|login\.cgi|PassWord|encrypt|sha256|base64|pbkdf|salt|RndSecurity|x\.X_HW_Token|Language" | sed 's/^[[:space:]]*//' | cut -c1-220 | head -30
+  for f in /resource/common/safelogin.js /resource/common/RndSecurityFormat.js; do echo "--- $f"; curl -s -m 10 "http://$gw$f" | grep -oiE "function [A-Za-z0-9_]+\([^)]*\)|sha256|pbkdf2|base64|encrypt[A-Za-z]*|salt|iterations?[^;]{0,30}" | sort -u | head -20; done
+  tok=$(curl -s -m 10 -b $CJ -c $CJ -X POST "http://$gw/asp/GetRandCount.asp" | tr -dc '0-9a-zA-Z'); echo "token length: ${#tok}"
+  if [ -n "$RU" ] && [ -n "$RP" ]; then
+    P64=$(printf %s "$RP" | base64 | tr -d '\n')
+    curl -s -m 15 -b "Cookie=body:Language:english:id=-1" -c $CJ -D /tmp/lh -o /tmp/lb -X POST "http://$gw/login.cgi" \
+      --data-urlencode "UserName=$RU" --data-urlencode "PassWord=$P64" --data-urlencode "Language=english" --data-urlencode "x.X_HW_Token=$tok"
+    echo "login HTTP: $(head -1 /tmp/lh | tr -d '\r')"; grep -iE "^(location|set-cookie)" /tmp/lh | sed 's/=[^;]\{6,\}/=.../'
+    echo "body: $(tr -d '\r\n' </tmp/lb | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-300)"
+    curl -s -m 10 -b $CJ "http://$gw/index.asp" | grep -oiE "(logout|devmanage|ResetBoard|ProductName[^;]{0,40}|frame[A-Za-z]*\.asp)" | sort -u | head -10
+  fi
+fi
+
 echo "Done. Restart Home Assistant to load new or updated integrations."
