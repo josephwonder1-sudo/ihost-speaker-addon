@@ -245,6 +245,34 @@ micdiag5() {
   echo "=== END 5 ==="
 }
 
+micfix() { # raise every capture control to its max and switch capture on, then test
+  echo "=== MIC FIX ==="
+  for c in 0 1; do
+    amixer -c $c scontrols 2>/dev/null | sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p" | while IFS= read -r ctl; do
+      if amixer -c $c sget "$ctl" 2>/dev/null | grep -qiE "Capture|cswitch|cvolume"; then
+        amixer -c $c sset "$ctl" 100% cap >/dev/null 2>&1 || amixer -c $c sset "$ctl" cap >/dev/null 2>&1
+        echo "card $c '$ctl': $(amixer -c $c sget "$ctl" 2>/dev/null | grep -oE 'Capture [0-9]+ \[[0-9]+%\]( \[[-0-9.]+dB\])?( \[(on|off)\])?' | head -1)"
+      fi
+    done
+  done
+  echo "--- full card 1 controls ---"; amixer -c 1 scontents 2>&1 | grep -E "Simple mixer|Capture|Mono|Front Left|Items|Item0" | head -60
+  pactl list sources short 2>&1
+  for src in $(pactl list sources short | awk '{print $2}' | grep -v monitor); do
+    pactl set-source-mute "$src" 0 2>/dev/null; pactl set-source-volume "$src" 100% 2>/dev/null
+    rm -f /tmp/t.wav; timeout 5 parecord -d "$src" --channels=1 --rate=16000 --format=s16le --file-format=wav /tmp/t.wav 2>/dev/null
+    lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+    echo "SRC $src -> ${lv:-no audio}"
+    [ -n "$lv" ] && { mkdir -p /media/recordings; ffmpeg -nostdin -loglevel error -y -i /tmp/t.wav /media/recordings/mic_fix_test.wav; }
+  done
+  SINK=$(pactl list sinks short | awk '/alsa_output.1/{print $2}' | head -1)
+  pactl suspend-sink "$SINK" 1 2>/dev/null; sleep 1
+  rm -f /tmp/t.wav; timeout 6 arecord -D hw:1,0 -f S16_LE -r 44100 -c 2 -d 4 /tmp/t.wav >/tmp/ar.log 2>&1
+  lv=$(ffmpeg -nostdin -hide_banner -i /tmp/t.wav -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+' | tr '\n' ' ')
+  echo "hw:1,0 direct -> ${lv:-no audio} $(grep -o 'arecord:.*' /tmp/ar.log | head -c 90)"
+  pactl suspend-sink "$SINK" 0 2>/dev/null
+  echo "=== END FIX ==="
+}
+
 echo "iHost Speaker ready (volume $VOL%)"
 echo "Media folder:"; find /media -maxdepth 2 2>&1 | head -30
 if [ -z "${PULSE_SERVER:-}" ]; then
@@ -257,7 +285,7 @@ ls -la /run/audio 2>&1 | head -5
 pactl info 2>&1 | grep -E "Server Name|Default Sink" || echo "pactl: cannot reach audio server"
 while true; do
 pub "$B/status" "online"
-mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" -t "$B/bluetooth/set" -t "$B/micdiag5" | while read -r topic payload; do
+mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$B/volume/set" -t "$B/enhance/set" -t "$B/record" -t "$B/micdiag" -t "$B/micdiag2" -t "$B/micdiag3" -t "$B/micdiag4" -t "$B/bluetooth/set" -t "$B/micdiag5" -t "$B/micfix" | while read -r topic payload; do
   case "$topic" in
     "$B/play") pub "$B/last" "$payload"; play "$payload" ;;
     "$B/record") record "$payload" ;;
@@ -266,6 +294,7 @@ mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -v -t "$B/play" -t "$B/stop" -t "$
     "$B/micdiag3") micdiag3 ;;
     "$B/micdiag4") micdiag4 ;;
     "$B/micdiag5") micdiag5 ;;
+    "$B/micfix") micfix ;;
     "$B/bluetooth/set") bt_set "$payload" ;;
     "$B/stop") [ -n "$PID" ] && pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; pub "$B/playing" "OFF" ;;
     "$B/enhance/set") ENHANCE="$payload"; echo "$ENHANCE" > /data/enhance; pub "$B/enhance" "$ENHANCE" ;;
