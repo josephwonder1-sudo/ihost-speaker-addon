@@ -91,6 +91,6 @@ poll(){
     pub "$B/presence/$id/attr" "$(echo "$d" | jq -c '{ip,mac,link,net,online_time}')"
   done
 }
-login && echo "Router monitor: logged in to $GW" || echo "Router monitor: login failed (check router_user / router_password)"
+login && { echo "Router monitor: logged in to $GW"; find_reset; } || echo "Router monitor: login failed (check router_user / router_password)"
 mosquitto_sub -h "$H" -p "$P" -u "$U" -P "$W" -t "$B/restart" | while read -r _; do restart; done &
 while true; do poll; sleep 60; done
