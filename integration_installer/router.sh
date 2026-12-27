@@ -70,7 +70,7 @@ dump(){ # read-only: print the settings objects of a router page, never keys or 
   local pg="$1"
   if [ "$pg" = menu ]; then get /asp/getMenuArray.asp; echo "=== MENU"; grep -oE "html/[A-Za-z0-9_/]+\.asp" /tmp/pg | sort -u | tr '\n' ' '; echo; echo "=== END DUMP"; return; fi
   get "$pg"; echo "=== DUMP $pg ($(wc -c </tmp/pg) bytes)"
-  grep -oE "(new [A-Za-z0-9_]+\([^;]{0,400}|var [A-Za-z0-9_]+ ?= ?['\"][^'\"]{0,60}['\"])" /tmp/pg \
+  grep -oE "(new [A-Za-z0-9_]+\([^;]{0,250}|var [A-Za-z0-9_]+ ?= ?['\"][^'\"]{0,60}['\"])" /tmp/pg \
     | grep -viE "wpa|psk|key|wep|pass|pwd|secret|radius|token|ntp|cert" | sed 's/[[:space:]]\+/ /g' | sort -u | head -80
   echo "=== END DUMP"
 }
