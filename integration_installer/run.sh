@@ -36,4 +36,12 @@ if [ "$(jq -r '.scan_network // false' /data/options.json)" = true ]; then
   echo "=== Open Samsung appliance ports (8888 = older HTTPS API)"
   nmap -n -Pn -p 8888,8889 --open "$net" 2>/dev/null | awk '/scan report for/{ip=$5} /open/{print ip, $1}'
 fi
+if [ "$(jq -r '.wifi_diagnostics // false' /data/options.json)" = true ]; then
+  echo "=== Wi-Fi interfaces"; ip -br link | grep -i wl || true
+  for i in /sys/class/net/wl*; do n=$(basename "$i"); echo "--- $n driver: $(basename "$(readlink -f "$i/device/driver")" 2>/dev/null)"; echo "    device: $(cat "$i/device/vendor" 2>/dev/null) $(cat "$i/device/device" 2>/dev/null) $(cat "$i/device/uevent" 2>/dev/null | tr '\n' ' ')"; ethtool -i "$n" 2>/dev/null; done
+  echo "=== iw dev"; iw dev 2>&1
+  echo "=== iw list (modes, combinations, bands)"; iw list 2>&1 | grep -E -A12 'Wiphy|Supported interface modes|valid interface combinations' | head -120
+  echo "=== iw list: AP / monitor support"; iw list 2>&1 | grep -E '^\s+\* (AP|monitor|AP/VLAN|P2P-GO)$' || echo "(none listed)"
+  echo "=== Bands"; iw list 2>&1 | grep -E 'Band [0-9]|MHz \[' | head -40
+fi
 echo "Done. Restart Home Assistant to load new or updated integrations."

@@ -1,5 +1,5 @@
 name: Integration installer
-version: "1.1.1"
+version: "1.2.0"
 slug: integration_installer
 description: Installs or updates custom integrations from their GitHub releases into /homeassistant/custom_components (no HACS needed), then stops. Can also list the devices on the local network.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
@@ -17,7 +17,9 @@ options:
   repositories:
     - mbillow/localthings
   scan_network: false
+  wifi_diagnostics: false
 schema:
   repositories:
     - str?
   scan_network: bool
+  wifi_diagnostics: bool?
