@@ -1,0 +1,21 @@
+name: AdGuard Home (iHost)
+version: "0.1.0"
+slug: adguard_home
+description: Network-wide ad, tracker and adult-site blocking (official AdGuard Home build, works on the 32-bit iHost). Starts in monitor mode.
+url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
+arch:
+  - armv7
+  - aarch64
+  - amd64
+init: false
+startup: services
+boot: auto
+host_network: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:shield-check
+panel_title: AdGuard
+options:
+  monitor_mode: true
+schema:
+  monitor_mode: bool
