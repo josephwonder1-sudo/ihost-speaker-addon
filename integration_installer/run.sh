@@ -75,6 +75,11 @@ if [ "$(jq -r '.router_test // false' /data/options.json)" = true ]; then
     echo "login HTTP: $(head -1 /tmp/lh | tr -d '\r')"; grep -iE "^(location|set-cookie)" /tmp/lh | sed 's/=[^;]\{6,\}/=.../'
     echo "body: $(tr -d '\r\n' </tmp/lb | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-300)"
     curl -s -m 10 -b $CJ "http://$gw/index.asp" | grep -oiE "(logout|devmanage|ResetBoard|ProductName[^;]{0,40}|frame[A-Za-z]*\.asp)" | sort -u | head -10
+    for pg in /html/ssmp/deviceinfo/deviceinfo.asp /html/bbsp/waninfo/waninfo.asp /html/bbsp/common/wan_list.asp /html/amp/opticinfo/opticinfo.asp /html/bbsp/userdevinfo/userdevinfo.asp /html/bbsp/common/GetLanUserDevInfo.asp /html/ssmp/devmanage/devmanage.asp /html/ssmp/reset/reset.asp /asp/getMenuArray.asp; do
+      code=$(curl -s -m 10 -b $CJ -o /tmp/pg -w '%{http_code}' "http://$gw$pg"); sz=$(wc -c </tmp/pg)
+      echo "### $pg -> $code $sz bytes"
+      [ "$code" = 200 ] && grep -oiE "(new [A-Za-z]+\([^;]{0,240}|var [A-Za-z_]+ ?= ?['\"][^'\"]{1,80}['\"]|hwonttoken[^>]{0,80}|onttoken[^>]{0,60}|ResetBoard[^\"']{0,120}|set\.cgi[^\"']{0,160}|RequestFile[^\"']{0,80}|(Rx|Tx)Power[^;]{0,60}|SysUpTime[^;]{0,40}|ConnectionStatus[^;]{0,40})" /tmp/pg | sed 's/[[:space:]]\+/ /g' | sort -u | head -25
+    done
   fi
 fi
 
