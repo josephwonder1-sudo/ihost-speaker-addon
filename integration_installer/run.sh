@@ -44,4 +44,18 @@ if [ "$(jq -r '.wifi_diagnostics // false' /data/options.json)" = true ]; then
   echo "=== iw list: AP / monitor support"; iw list 2>&1 | grep -E '^\s+\* (AP|monitor|AP/VLAN|P2P-GO)$' || echo "(none listed)"
   echo "=== Bands"; iw list 2>&1 | grep -E 'Band [0-9]|MHz \[' | head -40
 fi
+
+if [ "$(jq -r '.router_probe // false' /data/options.json)" = true ]; then
+  gw=$(ip -4 route | awk '/^default/ && !/docker|hassio/ {print $3; exit}')
+  echo "=== Router probe: gateway $gw"
+  nmap -n -Pn -p 21,22,23,53,80,443,7547,8080,8443,37215,37443 --open "$gw" 2>/dev/null | grep -E "open" 
+  for u in "http://$gw/" "https://$gw/"; do
+    echo "--- $u"
+    curl -sk -m 10 -D /tmp/h -o /tmp/b -L "$u"; grep -iE "^(HTTP|server|location|set-cookie|x-)" /tmp/h | sed 's/=[^;]*/=.../' | head -8
+    echo "title: $(grep -oiE '<title>[^<]*' /tmp/b | head -1 | sed 's/<title>//I')"
+    grep -oiE '(HG[0-9]{3,5}[A-Za-z0-9-]*|EG[0-9]{4}[A-Za-z0-9-]*|HN[0-9]{4}[A-Za-z0-9-]*|EchoLife[^"<]{0,30}|OptiXstar[^"<]{0,30}|ZTE[^"<]{0,20}|F[0-9]{3}[0-9A-Z]*|ProductName[^,;]{0,40}|productname[^,;]{0,40}|devType[^,;]{0,40})' /tmp/b | sort -u | head -10
+    grep -oiE '(src|href)="[^"]+\.(js|asp|cgi|html)[^"]*"' /tmp/b | head -12
+  done
+  echo "=== Internet check"; ping -c 3 -W 2 1.1.1.1 2>&1 | tail -2
+fi
 echo "Done. Restart Home Assistant to load new or updated integrations."
