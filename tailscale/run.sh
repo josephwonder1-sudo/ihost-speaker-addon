@@ -35,6 +35,7 @@ discovery() {
   pub "homeassistant/sensor/${B}_connection/config" "{\"name\":\"Connection\",\"unique_id\":\"${B}_connection\",\"object_id\":\"tailscale_connection\",\"state_topic\":\"$B/connection\",\"icon\":\"mdi:lan-connect\",$A}"
   pub "homeassistant/sensor/${B}_ip/config" "{\"name\":\"Tailscale IP\",\"unique_id\":\"${B}_ip\",\"object_id\":\"tailscale_ip\",\"state_topic\":\"$B/ip\",\"icon\":\"mdi:ip-network\",\"entity_category\":\"diagnostic\",$A}"
   pub "homeassistant/sensor/${B}_problem/config" "{\"name\":\"Problem\",\"unique_id\":\"${B}_problem\",\"object_id\":\"tailscale_problem\",\"state_topic\":\"$B/problem\",\"icon\":\"mdi:alert-circle-outline\",$A}"
+  pub "homeassistant/sensor/${B}_funnel/config" "{\"name\":\"Funnel (Claude connector)\",\"unique_id\":\"${B}_funnel\",\"object_id\":\"tailscale_funnel\",\"state_topic\":\"$B/funnel\",\"icon\":\"mdi:web\",$A}"
   pub "homeassistant/sensor/${B}_repairs/config" "{\"name\":\"Self-repairs\",\"unique_id\":\"${B}_repairs\",\"object_id\":\"tailscale_self_repairs\",\"state_topic\":\"$B/repairs\",\"icon\":\"mdi:wrench-clock\",\"entity_category\":\"diagnostic\",$A}"
 }
 
@@ -69,6 +70,15 @@ apply_exit() {
   tailscale set --advertise-exit-node="$en" >/tmp/set.log 2>&1 || log "Could not set exit node: $(cat /tmp/set.log)"
 }
 
+FP=$(jq -r '.funnel_port // 0' "$OPT")
+apply_funnel() { # publish one local port (the Claude connector) on https://<name>.ts.net via Tailscale Funnel
+  if [ "${FP:-0}" -gt 0 ] 2>/dev/null; then
+    if timeout 20 tailscale funnel --bg --yes "http://127.0.0.1:$FP" >/tmp/funnel.log 2>&1 || timeout 20 tailscale funnel --bg "http://127.0.0.1:$FP" >/tmp/funnel.log 2>&1; then
+      FURL=$(tailscale funnel status 2>/dev/null | grep -oE 'https://[^ ]+' | head -1); log "FUNNEL ON: ${FURL:-?} -> port $FP"; pub "$B/funnel" "${FURL:-on}"
+    else log "FUNNEL FAILED: $(tr '\n' ' ' </tmp/funnel.log | cut -c1-300)"; pub "$B/funnel" "failed: enable HTTPS + Funnel in the Tailscale admin console"; fi
+  else timeout 10 tailscale funnel --https=443 off >/dev/null 2>&1; pub "$B/funnel" off; fi
+}
+
 start_daemon
 bring_up
 [ "$MQTT" = 1 ] && { discovery; pub "$B/status" online; listener & }
@@ -90,7 +100,7 @@ while true; do
   PROBLEM=OK
   case "$STATE" in
     Running)
-      [ "$FIRST" = 1 ] && { log "CONNECTED: open http://$(tailscale ip -4 | head -1):8123 from any device in your Tailscale"; FIRST=0; apply_exit; }
+      [ "$FIRST" = 1 ] && { log "CONNECTED: open http://$(tailscale ip -4 | head -1):8123 from any device in your Tailscale"; FIRST=0; apply_exit; apply_funnel; }
       if [ "$(echo "$ST" | jq -r '.Self.Online')" = true ]; then OFFLINE=0; else OFFLINE=$((OFFLINE+1)); fi
       if [ "$OFFLINE" -ge 3 ]; then repaired "offline for 3 minutes, reconnecting"; tailscale down >/dev/null 2>&1; sleep 2; bring_up; apply_exit; OFFLINE=0; fi
       ;;
@@ -100,6 +110,8 @@ while true; do
     Stopped|NoState|Starting|Unknown)
       repaired "state $STATE, bringing Tailscale up"; bring_up ;;
   esac
+  # Funnel wanted but gone (e.g. after a reset) -> re-apply
+  if [ "$STATE" = Running ] && [ "${FP:-0}" -gt 0 ] 2>/dev/null && ! tailscale funnel status 2>/dev/null | grep -q "127.0.0.1:$FP"; then repaired "funnel was off, re-applying"; apply_funnel; fi
   EN=$(cat /data/exit_node)
   # Exit node wanted but not advertised (e.g. after a reset) -> fix it.
   ADV=$(tailscale debug prefs 2>/dev/null | jq -r '(.AdvertiseRoutes // []) | index("0.0.0.0/0") != null' 2>/dev/null)

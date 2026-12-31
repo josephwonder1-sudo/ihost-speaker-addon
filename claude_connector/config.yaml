@@ -1,0 +1,22 @@
+name: Claude connector
+version: "0.1.0"
+slug: claude_connector
+description: Lets Claude (claude.ai app, phone or PC) manage this Home Assistant directly over a private connector URL (MCP). Off switch - input_boolean.claude_remote_access.
+url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
+arch:
+  - armv7
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+host_network: true
+homeassistant_api: true
+hassio_api: true
+hassio_role: manager
+options:
+  port: 8765
+  new_secret: false
+schema:
+  port: port
+  new_secret: bool

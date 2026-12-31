@@ -1,5 +1,5 @@
 name: Tailscale (iHost)
-version: "1.1.0"
+version: "1.2.0"
 slug: tailscale_ihost
 description: Reach Home Assistant from anywhere through your private Tailscale network (32-bit iHost build), with optional exit node (VPN) and self-healing.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
@@ -21,6 +21,8 @@ services:
 options:
   hostname: homeassistant
   exit_node: false
+  funnel_port: 0
 schema:
   hostname: str
   exit_node: bool
+  funnel_port: int(0,65535)?
