@@ -117,6 +117,7 @@ function buildServer() {
 // ---- HTTP server ----
 const server = http.createServer(async (rq, rs) => {
   const url = new URL(rq.url, 'http://x');
+  rs.on('finish', () => log('http', rq.method, url.pathname.replace(SECRET, '<secret>'), rs.statusCode, (rq.headers['user-agent'] || '').slice(0, 60), rq.headers.authorization ? 'auth-header' : ''));
   const bearer = (rq.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const pathOk = url.pathname === `/${SECRET}/mcp` || url.pathname === `/${SECRET}/mcp/`;
   const bearerOk = url.pathname.replace(/\/$/, '') === '/mcp' && bearer.length === SECRET.length && crypto.timingSafeEqual(Buffer.from(bearer), Buffer.from(SECRET));
