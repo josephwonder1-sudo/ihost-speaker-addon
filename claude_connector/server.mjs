@@ -12,7 +12,8 @@ import { z } from 'zod';
 
 const OPT = (() => { try { return JSON.parse(fs.readFileSync('/data/options.json', 'utf8')); } catch { return {}; } })();
 const PORT = Number(OPT.port || process.env.PORT || 8765);
-const TOKEN = process.env.SUPERVISOR_TOKEN || '';
+const TOKEN = process.env.SUPERVISOR_TOKEN || process.env.HASSIO_TOKEN || ['/run/s6/container_environment/SUPERVISOR_TOKEN', '/var/run/s6/container_environment/SUPERVISOR_TOKEN']
+  .map((f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } }).find(Boolean) || '';
 const CORE = process.env.HA_CORE_URL || 'http://supervisor/core';
 const SUP = process.env.HA_SUPERVISOR_URL || 'http://supervisor';
 const SWITCH = 'input_boolean.claude_remote_access';
@@ -62,6 +63,7 @@ async function allowed() {
     if (/HTTP 404/.test(String(e))) { // first start: create the switch, on
       try { await ws({ type: 'input_boolean/create', name: 'Claude remote access', icon: 'mdi:robot', initial: true }); await core('POST', 'services/input_boolean/turn_on', { entity_id: SWITCH }); log('created', SWITCH); return true; } catch (e2) { log('cannot create switch:', e2.message); }
     }
+    log('kill-switch check failed:', String(e.message || e).slice(0, 200));
     return false;
   }
 }
@@ -135,6 +137,7 @@ const server = http.createServer(async (rq, rs) => {
   } catch (e) { log('request error', e.message); if (!rs.headersSent) rs.writeHead(500).end('error'); }
 });
 server.listen(PORT, '0.0.0.0', () => {
+  log(TOKEN ? 'Supervisor token: found' : 'Supervisor token: MISSING');
   log(`Claude connector listening on port ${PORT}`);
   log(`Connector path: /${SECRET}/mcp   (full URL = https://<this iHost's Tailscale name>.ts.net${''}/${SECRET}/mcp)`);
 });

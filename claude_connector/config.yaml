@@ -1,5 +1,5 @@
 name: Claude connector
-version: "0.1.1"
+version: "0.1.2"
 slug: claude_connector
 description: Lets Claude (claude.ai app, phone or PC) manage this Home Assistant directly over a private connector URL (MCP). Off switch - input_boolean.claude_remote_access.
 url: https://github.com/josephwonder1-sudo/ihost-speaker-addon
